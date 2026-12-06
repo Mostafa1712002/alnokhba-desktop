@@ -1,0 +1,132 @@
+const { app, BrowserWindow, ipcMain, shell, Tray, Menu, dialog } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const Store = require('electron-store');
+const { autoUpdater } = require('electron-updater');
+
+const DEFAULT_URL = 'https://erp.alnokhba.top/dashboard/index';
+const PARTITION = 'persist:erp';
+const TYPES = ['a4', 'thermal', 'label'];
+const store = new Store({ defaults: { printers: {}, bounds: { width: 1366, height: 800 } } });
+
+let win, settingsWin, tray;
+
+const webPreferences = {
+  preload: path.join(__dirname, 'preload.js'),
+  partition: PARTITION,
+  contextIsolation: true,
+  nodeIntegration: false,
+  sandbox: true,
+  nodeIntegrationInSubFrames: true, // runs the preload in iframes (no Node in them: sandboxed)
+};
+
+const startUrl = () => store.get('url') || DEFAULT_URL;
+const sameApp = (url) => {
+  try { return new URL(url).origin === new URL(startUrl()).origin; } catch { return false; }
+};
+
+function guard(contents) {
+  contents.setWindowOpenHandler(({ url }) => {
+    if (sameApp(url) || url === 'about:blank') {
+      return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, webPreferences } };
+    }
+    if (/^(https?|mailto|tel|whatsapp):/i.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  contents.on('will-navigate', (e, url) => {
+    if (!sameApp(url) && /^https?:/i.test(url)) { e.preventDefault(); shell.openExternal(url); }
+  });
+  contents.on('before-input-event', (e, input) => {
+    if (input.type === 'keyDown' && input.control && input.shift && input.key.toLowerCase() === 'p') {
+      e.preventDefault(); openSettings();
+    }
+  });
+  contents.on('did-create-window', (child) => guard(child.webContents));
+}
+
+function createMain() {
+  win = new BrowserWindow({ ...store.get('bounds'), title: 'النخبة ERP', autoHideMenuBar: true, webPreferences });
+  if (store.get('maximized')) win.maximize();
+  win.on('close', () => {
+    store.set('maximized', win.isMaximized());
+    if (!win.isMaximized()) store.set('bounds', win.getBounds());
+  });
+  win.on('closed', () => { win = null; });
+  guard(win.webContents);
+  win.loadURL(startUrl());
+}
+
+function openSettings() {
+  if (settingsWin) return settingsWin.focus();
+  settingsWin = new BrowserWindow({
+    width: 560, height: 560, title: 'الإعدادات', parent: win || undefined, autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true },
+  });
+  settingsWin.on('closed', () => { settingsWin = null; });
+  settingsWin.loadFile(path.join(__dirname, 'settings.html'));
+}
+
+ipcMain.handle('settings:get', async (e) => {
+  if (e.sender !== settingsWin?.webContents) return null;
+  const printers = await e.sender.getPrintersAsync();
+  return { url: startUrl(), printers: store.get('printers'), list: printers.map((p) => p.name), types: TYPES };
+});
+
+ipcMain.handle('settings:save', (e, { url, printers }) => {
+  if (e.sender !== settingsWin?.webContents) return false;
+  if (!/^https?:\/\//i.test(url || '')) return false;
+  store.set('url', url);
+  store.set('printers', Object.fromEntries(TYPES.map((t) => [t, printers?.[t] || ''])));
+  if (win) win.loadURL(url); else createMain();
+  settingsWin.close();
+  return true;
+});
+
+// window.print() from any ERP frame lands here.
+ipcMain.on('erp:print', async (e, { type, html }) => {
+  const printers = store.get('printers');
+  const deviceName = printers[TYPES.includes(type) ? type : 'a4'] || printers.a4 || '';
+  const opts = { silent: !!deviceName, deviceName, printBackground: true };
+  const done = (ok, err) => {
+    if (!ok && err !== 'Print job canceled' && err !== 'cancelled') dialog.showErrorBox('تعذرت الطباعة', `${deviceName || 'الطابعة الافتراضية'}: ${err}`);
+  };
+
+  if (e.senderFrame === e.sender.mainFrame || !html) return e.sender.print(opts, done);
+
+  // Iframe: print its snapshot from a hidden window in the same session (cookies intact).
+  const file = path.join(os.tmpdir(), `erp-print-${Date.now()}.html`);
+  fs.writeFileSync(file, html);
+  const hidden = new BrowserWindow({ show: false, webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true } });
+  try {
+    await hidden.loadFile(file);
+    await new Promise((r) => setTimeout(r, 300)); // fonts / barcode images
+    hidden.webContents.print(opts, (ok, err) => { done(ok, err); hidden.destroy(); fs.rm(file, () => {}); });
+  } catch (err) {
+    hidden.destroy(); fs.rm(file, () => {}); done(false, err.message);
+  }
+});
+
+if (!app.requestSingleInstanceLock()) app.quit();
+app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+
+app.whenReady().then(async () => {
+  Menu.setApplicationMenu(null);
+  createMain();
+  if (!store.has('url')) openSettings();
+  if (app.isPackaged) autoUpdater.checkForUpdatesAndNotify().catch(() => {});
+
+  try {
+    tray = new Tray(await app.getFileIcon(process.execPath));
+    tray.setToolTip('النخبة ERP');
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: 'فتح', click: () => (win ? win.show() : createMain()) },
+      { label: 'الإعدادات (Ctrl+Shift+P)', click: openSettings },
+      { label: 'إعادة تحميل', click: () => win?.reload() },
+      { type: 'separator' },
+      { label: 'خروج', click: () => app.quit() },
+    ]));
+  } catch { /* tray is a convenience; the shortcut still works */ }
+});
+
+app.on('window-all-closed', () => app.quit());

@@ -1,0 +1,46 @@
+{
+  "name": "alnokhba-desktop",
+  "productName": "النخبة ERP",
+  "version": "1.0.0",
+  "description": "Alnokhba ERP desktop shell",
+  "author": "Alnokhba",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win nsis --x64"
+  },
+  "build": {
+    "appId": "top.alnokhba.erp",
+    "productName": "النخبة ERP",
+    "artifactName": "alnokhba-erp-setup-${version}.${ext}",
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "النخبة ERP",
+      "language": "1025"
+    },
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "https://erp.alnokhba.top/desktop/"
+      }
+    ]
+  },
+  "dependencies": {
+    "electron-store": "^8.2.0",
+    "electron-updater": "^6.8.11"
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  }
+}

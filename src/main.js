@@ -47,8 +47,12 @@ function guard(contents) {
 }
 
 function createMain() {
-  win = new BrowserWindow({ ...store.get('bounds'), title: 'النخبة ERP', autoHideMenuBar: true, webPreferences });
-  if (store.get('maximized')) win.maximize();
+  // Hidden until the first page has painted: no empty window while the system loads.
+  win = new BrowserWindow({ ...store.get('bounds'), show: false, title: 'النخبة ERP', autoHideMenuBar: true, webPreferences });
+  win.once('ready-to-show', () => {
+    if (store.get('maximized')) win.maximize();
+    win.show();
+  });
   win.on('close', () => {
     store.set('maximized', win.isMaximized());
     if (!win.isMaximized()) store.set('bounds', win.getBounds());

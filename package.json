@@ -7,7 +7,8 @@
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "dist:win": "electron-builder --win nsis --x64"
+    "dist:win": "electron-builder --win nsis --x64 --publish never",
+    "release:win": "electron-builder --win nsis --x64 --publish always"
   },
   "build": {
     "appId": "top.alnokhba.erp",
@@ -15,10 +16,12 @@
     "artifactName": "alnokhba-erp-setup-${version}.${ext}",
     "files": [
       "src/**/*",
+      "build/icon.png",
       "package.json"
     ],
     "win": {
-      "target": "nsis"
+      "target": "nsis",
+      "icon": "build/icon.ico"
     },
     "nsis": {
       "oneClick": false,
@@ -26,14 +29,22 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "shortcutName": "النخبة ERP",
-      "language": "1025"
+      "language": "1025",
+      "createStartMenuShortcut": true,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico"
     },
     "publish": [
       {
-        "provider": "generic",
-        "url": "https://erp.alnokhba.top/desktop/"
+        "provider": "github",
+        "owner": "Mostafa1712002",
+        "repo": "alnokhba-desktop",
+        "releaseType": "release"
       }
-    ]
+    ],
+    "directories": {
+      "buildResources": "build"
+    }
   },
   "dependencies": {
     "electron-store": "^8.2.0",
@@ -42,5 +53,6 @@
   "devDependencies": {
     "electron": "^45.6.1",
     "electron-builder": "^26.18.0"
-  }
+  },
+  "repository": "github:Mostafa1712002/alnokhba-desktop"
 }

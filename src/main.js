@@ -7,7 +7,7 @@ const { autoUpdater } = require('electron-updater');
 
 const DEFAULT_URL = 'https://erp.alnokhba.top/dashboard/index';
 const PARTITION = 'persist:erp';
-const TYPES = ['a4', 'thermal', 'label'];
+const TYPES = ['a4', 'thermal', 'barcode'];
 const store = new Store({ defaults: { printers: {}, bounds: { width: 1366, height: 800 } } });
 
 let win, settingsWin, tray;
@@ -117,7 +117,7 @@ app.whenReady().then(async () => {
   if (app.isPackaged) autoUpdater.checkForUpdatesAndNotify().catch(() => {});
 
   try {
-    tray = new Tray(await app.getFileIcon(process.execPath));
+    tray = new Tray(path.join(__dirname, '..', 'build', 'icon.png'));
     tray.setToolTip('النخبة ERP');
     tray.setContextMenu(Menu.buildFromTemplate([
       { label: 'فتح', click: () => (win ? win.show() : createMain()) },

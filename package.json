@@ -1,7 +1,7 @@
 {
   "name": "alnokhba-desktop",
   "productName": "النخبة ERP",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Alnokhba ERP desktop shell",
   "author": "Alnokhba",
   "main": "src/main.js",

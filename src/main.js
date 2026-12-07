@@ -5,7 +5,8 @@ const os = require('os');
 const Store = require('electron-store');
 const { autoUpdater } = require('electron-updater');
 
-const DEFAULT_URL = 'https://erp.alnokhba.top/dashboard/index';
+// The shop PC (primary) is where data is entered; erp.alnokhba.top is a read-only mirror.
+const DEFAULT_URL = 'http://localhost/dashboard/index';
 const PARTITION = 'persist:erp';
 const TYPES = ['a4', 'thermal', 'barcode'];
 const store = new Store({ defaults: { printers: {}, bounds: { width: 1366, height: 800 } } });

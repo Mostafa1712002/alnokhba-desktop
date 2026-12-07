@@ -105,7 +105,17 @@ async function paperFor(contents, type) {
         let rules; try { rules = sheet.cssRules; } catch { continue; }
         for (const r of rules) if (r.type === CSSRule.PAGE_RULE && r.style.size) size = r.style.size;
       }
-      return { size, h: document.documentElement.scrollHeight, w: document.documentElement.scrollWidth };
+      // documentElement.scrollHeight is never less than the window height (a 1-item receipt
+      // got a 212mm page). Measure the receipt itself, laid out at the width it prints at.
+      const r = document.querySelector('.rcpt');
+      let rh = null;
+      if (r) {
+        const keep = r.style.cssText;
+        r.style.cssText += ';width:${THERMAL_PRINTABLE_MM[80]}mm;box-sizing:border-box;padding-top:0;margin:0';
+        rh = r.getBoundingClientRect().height;
+        r.style.cssText = keep;
+      }
+      return { size, h: rh ?? document.body.getBoundingClientRect().height };
     })()`);
     const mm = (v) => { const m = /^([\d.]+)mm$/.exec(v || ''); return m ? parseFloat(m[1]) : null; };
     const [w, h] = (box.size || '').trim().split(/\s+/);
@@ -115,7 +125,7 @@ async function paperFor(contents, type) {
     const widthMm = mm(w) || (type === 'thermal' ? 80 : null);
     const width = widthMm ? widthMm * MICRONS_PER_MM : null;
     if (!width) return {};
-    const height = mm(h) ? mm(h) * MICRONS_PER_MM : Math.ceil(box.h * MICRONS_PER_PX);
+    const height = mm(h) ? mm(h) * MICRONS_PER_MM : Math.ceil(box.h * MICRONS_PER_PX) + 8 * MICRONS_PER_MM; // + room for the cutter
     if (type === 'thermal') await thermalFit(contents, widthMm);
     return { pageSize: { width: Math.round(width), height: Math.max(Math.round(height), 50 * MICRONS_PER_MM) }, margins: { marginType: 'none' } };
   } catch {

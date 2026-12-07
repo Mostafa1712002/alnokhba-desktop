@@ -128,7 +128,12 @@ async function paperFor(contents, type) {
     const height = mm(h) ? mm(h) * MICRONS_PER_MM : Math.ceil(box.h * MICRONS_PER_PX) + 8 * MICRONS_PER_MM; // + room for the cutter
     // Thermal: print on the driver's own paper form (POS-80 = 80x210mm), exactly like Chrome
     // does. Every custom page size tried was mis-placed by the driver (blank band, cut tail).
-    if (type === 'thermal') { await thermalFit(contents, widthMm); return { margins: { marginType: 'none' } }; }
+    // A receipt longer than the form was cut at 210mm, so only those get a taller page.
+    if (type === 'thermal') {
+      await thermalFit(contents, widthMm);
+      if (height <= THERMAL_FORM_MM * MICRONS_PER_MM) return { margins: { marginType: 'none' } };
+      return { pageSize: { width: Math.round(width), height: Math.round(height) }, margins: { marginType: 'none' } };
+    }
     return { pageSize: { width: Math.round(width), height: Math.max(Math.round(height), 50 * MICRONS_PER_MM) }, margins: { marginType: 'none' } };
   } catch {
     return {};
@@ -137,6 +142,8 @@ async function paperFor(contents, type) {
 
 // Printable strip of a thermal roll, measured from the left edge of the paper.
 const THERMAL_PRINTABLE_MM = { 80: 70, 58: 46 };
+// Paper form length of the POS-80 driver ("ZPrinter Paper 80 x 210mm").
+const THERMAL_FORM_MM = 210;
 async function thermalFit(contents, rollMm) {
   const strip = THERMAL_PRINTABLE_MM[rollMm] || rollMm - 10;
   await contents.insertCSS(`@media print {

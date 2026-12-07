@@ -126,7 +126,9 @@ async function paperFor(contents, type) {
     const width = widthMm ? widthMm * MICRONS_PER_MM : null;
     if (!width) return {};
     const height = mm(h) ? mm(h) * MICRONS_PER_MM : Math.ceil(box.h * MICRONS_PER_PX) + 8 * MICRONS_PER_MM; // + room for the cutter
-    if (type === 'thermal') await thermalFit(contents, widthMm);
+    // Thermal: print on the driver's own paper form (POS-80 = 80x210mm), exactly like Chrome
+    // does. Every custom page size tried was mis-placed by the driver (blank band, cut tail).
+    if (type === 'thermal') { await thermalFit(contents, widthMm); return { margins: { marginType: 'none' } }; }
     return { pageSize: { width: Math.round(width), height: Math.max(Math.round(height), 50 * MICRONS_PER_MM) }, margins: { marginType: 'none' } };
   } catch {
     return {};

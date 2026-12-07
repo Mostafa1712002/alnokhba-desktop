@@ -105,18 +105,28 @@ async function paperFor(contents, type) {
     })()`);
     const mm = (v) => { const m = /^([\d.]+)mm$/.exec(v || ''); return m ? parseFloat(m[1]) : null; };
     const [w, h] = (box.size || '').trim().split(/\s+/);
-    // A thermal head prints only ~72mm of an 80mm roll (48 of 58); a full-roll page loses its
-    // right edge, which in Arabic is where the labels are. Size the page to the printable width.
-    const PRINTABLE = { 80: 72, 58: 48 };
-    let widthMm = mm(w) || (type === 'thermal' ? 80 : null);
-    if (type === 'thermal' && PRINTABLE[widthMm]) widthMm = PRINTABLE[widthMm];
+    // Keep the page at the roll width (80/58mm): a narrower custom page gets stretched by the
+    // driver onto the roll and loses both edges. The head only reaches ~72mm (48 of 58)
+    // starting from the left, so pin the receipt into that strip (thermalFit below).
+    const widthMm = mm(w) || (type === 'thermal' ? 80 : null);
     const width = widthMm ? widthMm * MICRONS_PER_MM : null;
     if (!width) return {};
     const height = mm(h) ? mm(h) * MICRONS_PER_MM : Math.ceil(box.h * MICRONS_PER_PX) + 5 * MICRONS_PER_MM;
+    if (type === 'thermal') await thermalFit(contents, widthMm);
     return { pageSize: { width: Math.round(width), height: Math.max(Math.round(height), 50 * MICRONS_PER_MM) }, margins: { marginType: 'none' } };
   } catch {
     return {};
   }
+}
+
+// Printable strip of a thermal roll, measured from the left edge of the paper.
+const THERMAL_PRINTABLE_MM = { 80: 70, 58: 46 };
+async function thermalFit(contents, rollMm) {
+  const strip = THERMAL_PRINTABLE_MM[rollMm] || rollMm - 10;
+  await contents.insertCSS(`@media print {
+    .rcpt { width: ${strip}mm !important; box-sizing: border-box !important; margin: 0 auto 0 0 !important; }
+    body { margin: 0 !important; }
+  }`);
 }
 
 // window.print() from any ERP frame lands here.

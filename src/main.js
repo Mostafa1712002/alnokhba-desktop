@@ -76,7 +76,10 @@ ipcMain.handle('settings:get', async (e) => {
 
 ipcMain.handle('settings:save', (e, { url, printers }) => {
   if (e.sender !== settingsWin?.webContents) return false;
-  if (!/^https?:\/\//i.test(url || '')) return false;
+  // People paste a Chrome shortcut target ("C:\...\chrome.exe" "http://192.168.1.5"):
+  // keep the first http(s) address in whatever was pasted.
+  url = (/https?:\/\/[^\s"']+/i.exec(url || '') || [])[0];
+  if (!url) return false;
   store.set('url', url);
   store.set('printers', Object.fromEntries(TYPES.map((t) => [t, printers?.[t] || ''])));
   if (win) win.loadURL(url); else createMain();
@@ -102,7 +105,12 @@ async function paperFor(contents, type) {
     })()`);
     const mm = (v) => { const m = /^([\d.]+)mm$/.exec(v || ''); return m ? parseFloat(m[1]) : null; };
     const [w, h] = (box.size || '').trim().split(/\s+/);
-    const width = mm(w) ? mm(w) * MICRONS_PER_MM : (type === 'thermal' ? 80 * MICRONS_PER_MM : null);
+    // A thermal head prints only ~72mm of an 80mm roll (48 of 58); a full-roll page loses its
+    // right edge, which in Arabic is where the labels are. Size the page to the printable width.
+    const PRINTABLE = { 80: 72, 58: 48 };
+    let widthMm = mm(w) || (type === 'thermal' ? 80 : null);
+    if (type === 'thermal' && PRINTABLE[widthMm]) widthMm = PRINTABLE[widthMm];
+    const width = widthMm ? widthMm * MICRONS_PER_MM : null;
     if (!width) return {};
     const height = mm(h) ? mm(h) * MICRONS_PER_MM : Math.ceil(box.h * MICRONS_PER_PX) + 5 * MICRONS_PER_MM;
     return { pageSize: { width: Math.round(width), height: Math.max(Math.round(height), 50 * MICRONS_PER_MM) }, margins: { marginType: 'none' } };

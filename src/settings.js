@@ -10,6 +10,6 @@
     ev.preventDefault();
     const printers = Object.fromEntries(s.types.map((t) => [t, document.getElementById(t).value]));
     const ok = await window.settingsApi.save({ url: document.getElementById('url').value.trim(), printers });
-    if (!ok) document.getElementById('err').textContent = 'الرابط لازم يبدأ بـ http:// أو https://';
+    if (!ok) document.getElementById('err').textContent = 'اكتب عنوان زي http://192.168.1.5';
   });
 })();

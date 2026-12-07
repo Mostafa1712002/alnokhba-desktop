@@ -84,6 +84,33 @@ ipcMain.handle('settings:save', (e, { url, printers }) => {
   return true;
 });
 
+// Silent printing ignores CSS @page and uses the driver's default paper (often A4/Letter),
+// which shrank 80mm receipts to a strip of tiny text. Read the page's own @page size and
+// pass it explicitly; a width with "auto" height (thermal roll) takes the content height.
+const MICRONS_PER_MM = 1000;
+const MICRONS_PER_PX = 25400 / 96;
+async function paperFor(contents, type) {
+  if (type !== 'thermal' && type !== 'barcode') return {};
+  try {
+    const box = await contents.executeJavaScript(`(() => {
+      let size = '';
+      for (const sheet of document.styleSheets) {
+        let rules; try { rules = sheet.cssRules; } catch { continue; }
+        for (const r of rules) if (r.type === CSSRule.PAGE_RULE && r.style.size) size = r.style.size;
+      }
+      return { size, h: document.documentElement.scrollHeight, w: document.documentElement.scrollWidth };
+    })()`);
+    const mm = (v) => { const m = /^([\d.]+)mm$/.exec(v || ''); return m ? parseFloat(m[1]) : null; };
+    const [w, h] = (box.size || '').trim().split(/\s+/);
+    const width = mm(w) ? mm(w) * MICRONS_PER_MM : (type === 'thermal' ? 80 * MICRONS_PER_MM : null);
+    if (!width) return {};
+    const height = mm(h) ? mm(h) * MICRONS_PER_MM : Math.ceil(box.h * MICRONS_PER_PX) + 5 * MICRONS_PER_MM;
+    return { pageSize: { width: Math.round(width), height: Math.max(Math.round(height), 50 * MICRONS_PER_MM) }, margins: { marginType: 'none' } };
+  } catch {
+    return {};
+  }
+}
+
 // window.print() from any ERP frame lands here.
 ipcMain.on('erp:print', async (e, { type, html }) => {
   const printers = store.get('printers');
@@ -93,7 +120,10 @@ ipcMain.on('erp:print', async (e, { type, html }) => {
     if (!ok && err !== 'Print job canceled' && err !== 'cancelled') dialog.showErrorBox('تعذرت الطباعة', `${deviceName || 'الطابعة الافتراضية'}: ${err}`);
   };
 
-  if (e.senderFrame === e.sender.mainFrame || !html) return e.sender.print(opts, done);
+  if (e.senderFrame === e.sender.mainFrame || !html) {
+    Object.assign(opts, await paperFor(e.sender, type));
+    return e.sender.print(opts, done);
+  }
 
   // Iframe: print its snapshot from a hidden window in the same session (cookies intact).
   const file = path.join(os.tmpdir(), `erp-print-${Date.now()}.html`);
@@ -102,6 +132,7 @@ ipcMain.on('erp:print', async (e, { type, html }) => {
   try {
     await hidden.loadFile(file);
     await new Promise((r) => setTimeout(r, 300)); // fonts / barcode images
+    Object.assign(opts, await paperFor(hidden.webContents, type));
     hidden.webContents.print(opts, (ok, err) => { done(ok, err); hidden.destroy(); fs.rm(file, () => {}); });
   } catch (err) {
     hidden.destroy(); fs.rm(file, () => {}); done(false, err.message);

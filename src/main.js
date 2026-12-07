@@ -39,7 +39,7 @@ function guard(contents) {
     if (!sameApp(url) && /^https?:/i.test(url)) { e.preventDefault(); shell.openExternal(url); }
   });
   contents.on('before-input-event', (e, input) => {
-    if (input.type === 'keyDown' && input.control && input.shift && input.key.toLowerCase() === 'p') {
+    if (input.type === 'keyDown' && input.control && input.shift && input.code === 'KeyP') {
       e.preventDefault(); openSettings();
     }
   });
@@ -156,7 +156,9 @@ async function thermalFit(contents, rollMm) {
 // window.print() from any ERP frame lands here.
 ipcMain.on('erp:print', async (e, { type, html }) => {
   const printers = store.get('printers');
-  const deviceName = printers[TYPES.includes(type) ? type : 'a4'] || printers.a4 || '';
+  // «بدون» for a type = show the normal print dialog for it; never fall back to the A4 printer
+  // (receipts came out on A4 paper).
+  const deviceName = printers[TYPES.includes(type) ? type : 'a4'] || '';
   const opts = { silent: !!deviceName, deviceName, printBackground: true };
   const done = (ok, err) => {
     if (!ok && err !== 'Print job canceled' && err !== 'cancelled') dialog.showErrorBox('تعذرت الطباعة', `${deviceName || 'الطابعة الافتراضية'}: ${err}`);

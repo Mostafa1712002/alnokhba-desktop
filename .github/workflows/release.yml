@@ -18,11 +18,14 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm install --no-audit --no-fund
-      # Tag push → publish the installer + latest.yml to a GitHub release (auto-update reads it).
-      # Manual run → build only, installer kept as a workflow artifact.
-      - run: npx electron-builder --win nsis --x64 --publish ${{ startsWith(github.ref, 'refs/tags/') && 'always' || 'never' }}
+      # Build once, then publish all files to ONE release (electron-builder's own publish
+      # uploaded in parallel and created duplicate releases, losing latest.yml).
+      - run: npx electron-builder --win nsis --x64 --publish never
+      - if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "$GITHUB_REF_NAME" dist/*.exe dist/*.exe.blockmap dist/latest.yml --title "$GITHUB_REF_NAME" --notes "Alnokhba ERP $GITHUB_REF_NAME"
       - uses: actions/upload-artifact@v4
         with:
           name: installer

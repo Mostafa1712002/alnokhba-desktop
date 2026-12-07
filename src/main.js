@@ -183,6 +183,25 @@ ipcMain.on('erp:print', async (e, { type, html }) => {
   }
 });
 
+// Updates download in the background; installing waited for a full quit, which people rarely
+// do on a till PC. Ask once the download is done and restart into it; log failures to a file.
+function startUpdates() {
+  const log = (m) => fs.appendFile(path.join(app.getPath('userData'), 'update.log'), `${new Date().toISOString()} ${m}\n`, () => {});
+  autoUpdater.on('error', (err) => log(`error ${err?.message || err}`));
+  autoUpdater.on('update-available', (i) => log(`available ${i.version}`));
+  autoUpdater.on('update-downloaded', async (i) => {
+    log(`downloaded ${i.version}`);
+    const { response } = await dialog.showMessageBox(win || undefined, {
+      type: 'info', buttons: ['تحديث الآن', 'بعدين'], defaultId: 0, cancelId: 1,
+      title: 'تحديث جديد', message: `نسخة جديدة (${i.version}) جاهزة.`, detail: 'البرنامج هيقفل ويفتح تاني في ثواني.',
+    });
+    if (response === 0) autoUpdater.quitAndInstall(true, true);
+  });
+  const check = () => autoUpdater.checkForUpdates().catch((err) => log(`check ${err?.message || err}`));
+  check();
+  setInterval(check, 30 * 60 * 1000);
+}
+
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 
@@ -190,7 +209,7 @@ app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
   createMain();
   if (!store.has('url')) openSettings();
-  if (app.isPackaged) autoUpdater.checkForUpdatesAndNotify().catch(() => {});
+  if (app.isPackaged) startUpdates();
 
   try {
     tray = new Tray(path.join(__dirname, '..', 'build', 'icon.png'));

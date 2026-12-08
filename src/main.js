@@ -127,12 +127,11 @@ async function paperFor(contents, type) {
     if (!width) return {};
     const height = mm(h) ? mm(h) * MICRONS_PER_MM : Math.ceil(box.h * MICRONS_PER_PX) + 8 * MICRONS_PER_MM; // + room for the cutter
     // Thermal: print on the driver's own paper form (POS-80 = 80x210mm), exactly like Chrome
-    // does. Every custom page size tried was mis-placed by the driver (blank band, cut tail).
-    // A receipt longer than the form was cut at 210mm, so only those get a taller page.
+    // does. Every custom page size tried was mis-placed or clipped by the driver; a long receipt
+    // breaks into form-sized pages instead (see printThermalPages).
     if (type === 'thermal') {
       await thermalFit(contents, widthMm);
-      if (height <= THERMAL_FORM_MM * MICRONS_PER_MM) return { margins: { marginType: 'none' } };
-      return { pageSize: { width: Math.round(width), height: Math.round(height) }, margins: { marginType: 'none' } };
+      return { margins: { marginType: 'none' } };
     }
     return { pageSize: { width: Math.round(width), height: Math.max(Math.round(height), 50 * MICRONS_PER_MM) }, margins: { marginType: 'none' } };
   } catch {
@@ -153,6 +152,22 @@ async function thermalFit(contents, rollMm) {
   }`);
 }
 
+// Silent printing on the POS-80 drops every page after the first (the print dialog prints them
+// all). Count the pages on the driver's form and send each one as its own silent job.
+const printJob = (contents, opts) => new Promise((r) => contents.print(opts, (ok, err) => r([ok, err])));
+async function printPages(contents, opts, type) {
+  if (!opts.silent || type !== 'thermal') return printJob(contents, opts);
+  const pdf = await contents.printToPDF({
+    pageSize: { width: 80 / 25.4, height: THERMAL_FORM_MM / 25.4 }, margins: { marginType: 'none' }, printBackground: true,
+  });
+  const pages = (pdf.toString('latin1').match(/\/Type\s*\/Page\b(?!s)/g) || []).length || 1;
+  for (let i = 0; i < pages; i++) {
+    const res = await printJob(contents, { ...opts, pageRanges: [{ from: i, to: i }] });
+    if (!res[0]) return res;
+  }
+  return [true];
+}
+
 // window.print() from any ERP frame lands here.
 ipcMain.on('erp:print', async (e, { type, html }) => {
   const printers = store.get('printers');
@@ -166,7 +181,7 @@ ipcMain.on('erp:print', async (e, { type, html }) => {
 
   if (e.senderFrame === e.sender.mainFrame || !html) {
     Object.assign(opts, await paperFor(e.sender, type));
-    return e.sender.print(opts, done);
+    return done(...(await printPages(e.sender, opts, type)));
   }
 
   // Iframe: print its snapshot from a hidden window in the same session (cookies intact).
@@ -177,7 +192,8 @@ ipcMain.on('erp:print', async (e, { type, html }) => {
     await hidden.loadFile(file);
     await new Promise((r) => setTimeout(r, 300)); // fonts / barcode images
     Object.assign(opts, await paperFor(hidden.webContents, type));
-    hidden.webContents.print(opts, (ok, err) => { done(ok, err); hidden.destroy(); fs.rm(file, () => {}); });
+    const [ok, err] = await printPages(hidden.webContents, opts, type);
+    hidden.destroy(); fs.rm(file, () => {}); done(ok, err);
   } catch (err) {
     hidden.destroy(); fs.rm(file, () => {}); done(false, err.message);
   }

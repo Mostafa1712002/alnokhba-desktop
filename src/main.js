@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, shell, Tray, Menu, dialog } = require('elec
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const { execFile } = require('child_process');
 const Store = require('electron-store');
 const { autoUpdater } = require('electron-updater');
 
@@ -128,7 +129,7 @@ async function paperFor(contents, type) {
     const height = mm(h) ? mm(h) * MICRONS_PER_MM : Math.ceil(box.h * MICRONS_PER_PX) + 8 * MICRONS_PER_MM; // + room for the cutter
     // Thermal: print on the driver's own paper form (POS-80 = 80x210mm), exactly like Chrome
     // does. Every custom page size tried was mis-placed or clipped by the driver; a long receipt
-    // breaks into form-sized pages instead (see printThermalPages).
+    // breaks into form-sized pages instead (see printJob).
     if (type === 'thermal') {
       await thermalFit(contents, widthMm);
       return { margins: { marginType: 'none' } };
@@ -152,20 +153,30 @@ async function thermalFit(contents, rollMm) {
   }`);
 }
 
-// Silent printing on the POS-80 drops every page after the first (the print dialog prints them
-// all). Count the pages on the driver's form and send each one as its own silent job.
-const printJob = (contents, opts) => new Promise((r) => contents.print(opts, (ok, err) => r([ok, err])));
-async function printPages(contents, opts, type) {
-  if (!opts.silent || type !== 'thermal') return printJob(contents, opts);
-  const pdf = await contents.printToPDF({
-    pageSize: { width: 80 / 25.4, height: THERMAL_FORM_MM / 25.4 }, margins: { marginType: 'none' }, printBackground: true,
-  });
-  const pages = (pdf.toString('latin1').match(/\/Type\s*\/Page\b(?!s)/g) || []).length || 1;
-  for (let i = 0; i < pages; i++) {
-    const res = await printJob(contents, { ...opts, pageRanges: [{ from: i, to: i }] });
-    if (!res[0]) return res;
+// Silent Chromium printing on the POS-80 drops every page after the first (the print dialog
+// prints them all). So a silent receipt goes out as a PDF paginated on the driver's 80x210 form
+// (the same pages the dialog sends) and SumatraPDF prints all of them as one job. SumatraPDF is
+// GPLv3, shipped as its own exe by pdf-to-printer and unpacked from the asar (package.json).
+// If it fails, the print dialog opens so the receipt still comes out whole.
+const printLog = (m) => fs.appendFile(path.join(app.getPath('userData'), 'print.log'), `${new Date().toISOString()} ${m}\n`, () => {});
+async function printJob(contents, opts, type) {
+  if (!opts.silent || type !== 'thermal') return new Promise((r) => contents.print(opts, (ok, err) => r([ok, err])));
+  const file = path.join(os.tmpdir(), `erp-receipt-${Date.now()}.pdf`);
+  try {
+    const sumatra = require.resolve('pdf-to-printer/dist/SumatraPDF-3.4.6-32.exe').replace(/app\.asar(?=[\\/])/, 'app.asar.unpacked');
+    fs.writeFileSync(file, await contents.printToPDF({
+      pageSize: { width: 80 / 25.4, height: THERMAL_FORM_MM / 25.4 },
+      margins: { top: 0, bottom: 0, left: 0, right: 0 }, printBackground: true,
+    }));
+    await new Promise((res, rej) => execFile(sumatra, ['-print-to', opts.deviceName, '-print-settings', 'noscale', '-silent', file],
+      { timeout: 60000 }, (err) => (err ? rej(err) : res())));
+    return [true];
+  } catch (err) {
+    printLog(`sumatra ${opts.deviceName}: ${err?.message || err}`);
+    return printJob(contents, { ...opts, silent: false });
+  } finally {
+    fs.rm(file, () => {});
   }
-  return [true];
 }
 
 // window.print() from any ERP frame lands here.
@@ -181,7 +192,7 @@ ipcMain.on('erp:print', async (e, { type, html }) => {
 
   if (e.senderFrame === e.sender.mainFrame || !html) {
     Object.assign(opts, await paperFor(e.sender, type));
-    return done(...(await printPages(e.sender, opts, type)));
+    return done(...(await printJob(e.sender, opts, type)));
   }
 
   // Iframe: print its snapshot from a hidden window in the same session (cookies intact).
@@ -192,7 +203,7 @@ ipcMain.on('erp:print', async (e, { type, html }) => {
     await hidden.loadFile(file);
     await new Promise((r) => setTimeout(r, 300)); // fonts / barcode images
     Object.assign(opts, await paperFor(hidden.webContents, type));
-    const [ok, err] = await printPages(hidden.webContents, opts, type);
+    const [ok, err] = await printJob(hidden.webContents, opts, type);
     hidden.destroy(); fs.rm(file, () => {}); done(ok, err);
   } catch (err) {
     hidden.destroy(); fs.rm(file, () => {}); done(false, err.message);

@@ -19,6 +19,9 @@
       "build/icon.png",
       "package.json"
     ],
+    "asarUnpack": [
+      "node_modules/pdf-to-printer/dist/*.exe"
+    ],
     "win": {
       "target": "nsis",
       "icon": "build/icon.ico"
@@ -48,7 +51,8 @@
   },
   "dependencies": {
     "electron-store": "^8.2.0",
-    "electron-updater": "^6.8.11"
+    "electron-updater": "^6.8.11",
+    "pdf-to-printer": "5.8.1"
   },
   "devDependencies": {
     "electron": "^45.6.1",

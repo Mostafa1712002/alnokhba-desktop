@@ -158,6 +158,10 @@ async function thermalFit(contents, rollMm) {
 // (the same pages the dialog sends) and SumatraPDF prints all of them as one job. SumatraPDF is
 // GPLv3, shipped as its own exe by pdf-to-printer and unpacked from the asar (package.json).
 // If it fails, the print dialog opens so the receipt still comes out whole.
+try { // keep print.log small: one rotated copy
+  const logFile = path.join(app.getPath('userData'), 'print.log');
+  if (fs.statSync(logFile).size > 1024 * 1024) fs.renameSync(logFile, `${logFile}.1`);
+} catch { /* no log yet */ }
 const printLog = (m) => fs.appendFile(path.join(app.getPath('userData'), 'print.log'), `${new Date().toISOString()} ${m}\n`, () => {});
 async function printJob(contents, opts, type) {
   if (!opts.silent || type !== 'thermal') return new Promise((r) => contents.print(opts, (ok, err) => r([ok, err])));
@@ -186,7 +190,13 @@ ipcMain.on('erp:print', async (e, { type, html }) => {
   // (receipts came out on A4 paper).
   const deviceName = printers[TYPES.includes(type) ? type : 'a4'] || '';
   const opts = { silent: !!deviceName, deviceName, printBackground: true };
+  let pageUrl = '';
+  try {
+    const u = new URL(e.senderFrame?.url || e.sender.getURL());
+    pageUrl = u.origin + u.pathname + (u.searchParams.get('print') === '1' ? '?print=1' : '');
+  } catch { /* url is only for the log */ }
   const done = (ok, err) => {
+    printLog(`print type=${type} device=${deviceName || 'dialog'} silent=${opts.silent} url=${pageUrl} result=${ok ? 'ok' : `error ${err}`}`);
     if (!ok && err !== 'Print job canceled' && err !== 'cancelled') dialog.showErrorBox('تعذرت الطباعة', `${deviceName || 'الطابعة الافتراضية'}: ${err}`);
   };
 

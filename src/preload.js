@@ -16,7 +16,7 @@ if (location.protocol === 'file:') {
     // DOM snapshot; <base> keeps relative images/CSS resolving.
     const isTop = window === window.top;
     const html = isTop ? null
-      : document.documentElement.outerHTML.replace(/<head([^>]*)>/i, `<head$1><base href="${location.href}">`);
+      : document.documentElement.outerHTML.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<head([^>]*)>/i, `<head$1><base href="${location.href}">`);
     ipcRenderer.send('erp:print', { type, html });
   };
   contextBridge.exposeInMainWorld('erpDesktop', { print: send, isDesktop: true });

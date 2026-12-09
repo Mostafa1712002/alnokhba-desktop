@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, Tray, Menu, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, Tray, Menu, dialog, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -27,6 +27,30 @@ const startUrl = () => store.get('url') || DEFAULT_URL;
 const sameApp = (url) => {
   try { return new URL(url).origin === new URL(startUrl()).origin; } catch { return false; }
 };
+
+function nonLocalHttpOrigin(url) {
+  try {
+    const { protocol, hostname, origin } = new URL(url);
+    if (protocol === 'http:' && hostname !== 'localhost' && hostname !== '127.0.0.1') return origin;
+  } catch { /* invalid URL */ }
+  return null;
+}
+
+const insecureOrigin = nonLocalHttpOrigin(startUrl());
+if (insecureOrigin) app.commandLine.appendSwitch('unsafely-treat-insecure-origin-as-secure', insecureOrigin);
+
+function setMediaPermissionHandlers(ses) {
+  ses.setPermissionRequestHandler((_contents, permission, callback, details) => {
+    if (permission !== 'media') return callback(true);
+    const { securityOrigin, requestingUrl, mediaTypes = [] } = details;
+    callback(sameApp(securityOrigin ?? requestingUrl) &&
+      (mediaTypes.length === 0 || (mediaTypes.length === 1 && mediaTypes[0] === 'audio')));
+  });
+  ses.setPermissionCheckHandler((_contents, permission, requestingOrigin, details) => {
+    if (permission !== 'media') return true;
+    return sameApp(requestingOrigin) && (details.mediaType === undefined || details.mediaType === 'audio');
+  });
+}
 
 function guard(contents) {
   contents.setWindowOpenHandler(({ url }) => {
@@ -85,8 +109,14 @@ ipcMain.handle('settings:save', (e, { url, printers }) => {
   // keep the first http(s) address in whatever was pasted.
   url = (/https?:\/\/[^\s"']+/i.exec(url || '') || [])[0];
   if (!url) return false;
+  const relaunch = !sameApp(url) && nonLocalHttpOrigin(url);
   store.set('url', url);
   store.set('printers', Object.fromEntries(TYPES.map((t) => [t, printers?.[t] || ''])));
+  if (relaunch) {
+    app.relaunch();
+    app.exit(0);
+    return true;
+  }
   if (win) win.loadURL(url); else createMain();
   settingsWin.close();
   return true;
@@ -243,6 +273,8 @@ if (!app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 
 app.whenReady().then(async () => {
+  setMediaPermissionHandlers(session.defaultSession);
+  setMediaPermissionHandlers(session.fromPartition(PARTITION));
   Menu.setApplicationMenu(null);
   createMain();
   if (!store.has('url')) openSettings();
